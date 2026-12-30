@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<!--HEAD-->
+<style>
+html,body{margin:0;height:100%;background:var(--page,#111);overflow:hidden}
+body{font-family:var(--font,system-ui),system-ui,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+h1,h2,p{margin:0}
+#stage{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;overflow:hidden;cursor:pointer}
+.slide{position:absolute;inset:0;display:none}
+.slide.on{display:block}
+/* 1080x1920 story frame; content stays out of Instagram's top 250px and bottom 340px */
+.frame{width:1080px;height:1920px;box-sizing:border-box;padding:250px 96px 340px;display:flex;flex-direction:column;gap:44px;overflow:hidden;position:relative}
+.mid{flex-grow:1;display:flex;flex-direction:column;justify-content:center;gap:44px}
+.ov{position:absolute;inset:0;box-sizing:border-box;padding:250px 96px 340px;display:flex;flex-direction:column;justify-content:center;gap:40px;z-index:5}
+.ov h1{font-size:104px;font-weight:800;line-height:1.02;text-wrap:balance}
+.ov p{font-size:44px;line-height:1.3}
+.count-label{font-size:52px;font-weight:800;line-height:1.1;min-height:57px}
+.opt{display:flex;align-items:center;justify-content:space-between;height:132px;padding:0 48px;border-radius:999px;background:var(--opt-bg,#fff);color:var(--opt-fg,#111);font-size:64px;font-weight:900;cursor:pointer;box-sizing:border-box}
+.opt.right{background:var(--accent,#f26b4e);color:var(--accent-fg,#111)}
+.opt.wrong{text-decoration:line-through;text-decoration-thickness:6px}
+#chrome{position:absolute;top:64px;left:40px;right:40px;display:flex;gap:8px;z-index:20;pointer-events:none}
+#chrome div{flex:1;height:8px;border-radius:4px;background:rgba(127,140,150,.45);overflow:hidden}
+#chrome i{display:block;height:100%;width:0;background:#fff}
+#hint{position:absolute;bottom:120px;left:0;right:0;text-align:center;font-size:36px;font-weight:700;z-index:20;pointer-events:none;opacity:0;transition:opacity .4s}
+.render #chrome,.render #hint{display:none}
+@media (prefers-reduced-motion:reduce){#hint{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+<!--SLIDES-->
+<div id="chrome"></div>
+<div id="hint">tap an answer</div>
+</div>
+<script>
+{
+/* Declarative animation player. See SKILL.md "Animation markup" for the attributes.
+   ?render in the URL: no chrome, 1:1 stage, window.slideInfo() and window.seekTo(i,t) for filming. */
+const RENDER=new URLSearchParams(location.search).has('render');
+if(RENDER)document.body.classList.add('render');
+const E={out:x=>1-Math.pow(1-x,3),inout:x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,back:x=>{const c=1.5;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)},lin:x=>x};
+const cl=x=>Math.max(0,Math.min(1,x));
+const DEF={up:.6,fade:.5,pop:.45,barX:.7,barY:.55,grow:.8,wipe:1.4,draw:.8,count:1.0};
+const DEFE={pop:'back',wipe:'inout',draw:'lin'};
+function parseNum(s){const m=s.match(/^([^\d]*)([\d,]*\d(?:\.\d+)?)([\s\S]*)$/);if(!m)return null;const r=m[2];return{pre:m[1],post:m[3],v:parseFloat(r.replace(/,/g,'')),dec:(r.split('.')[1]||'').length,comma:r.includes(',')}}
+function fmt(n,p){let s=n.toFixed(p.dec);if(p.comma){const[a,b]=s.split('.');s=a.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(b?'.'+b:'')}return p.pre+s+p.post}
+function apply(a,t){
+  const el=a.el,raw=cl((t-a.t)/a.d),p=E[a.e](raw),s=el.style;
+  switch(a.k){
+    case 'up':s.opacity=cl(raw*1.6);s.transform=`translateY(${(1-p)*40}px)`;break;
+    case 'fade':s.opacity=p;break;
+    case 'pop':s.opacity=cl(raw*2.2);s.transform=`scale(${.6+.4*p})`;break;
+    case 'barY':s.transformOrigin='50% 100%';s.transformBox='fill-box';s.transform=`scaleY(${p})`;break;
+    case 'barX':s.transformOrigin='0 50%';s.transformBox='fill-box';s.transform=`scaleX(${p})`;break;
+    case 'grow':s.transformOrigin='0 100%';s.transformBox='fill-box';s.transform=`scale(${Math.max(p,1e-4)})`;break;
+    case 'wipe':s.clipPath=`inset(-20px ${(1-p)*100}% -20px -200px)`;break;
+    case 'draw':{if(a.len==null){a.len=el.getTotalLength();s.strokeDasharray=a.len}s.strokeDashoffset=a.len*(1-p);break}
+    case 'count':{if(!a.num){a.fin=el.textContent;a.num=parseNum(a.fin)}if(!a.num)break;el.textContent=raw>=1?a.fin:fmt(a.num.v*p,a.num);
+      if(a.labels){const v=raw>=1?a.num.v:a.num.v*p;let w='';for(const[n,x]of a.labels)if(v>=n)w=x;a.lab.textContent=w}break}
+    case 'fn':a.f(p,raw,t);break;
+  }
+}
+const mk=(el,k,t,d,e)=>({el,k,t:+t,d:+(d||DEF[k]||.6),e:e||DEFE[k]||'out'});
+function collect(frame){
+  const out=[];
+  frame.querySelectorAll('[data-a]').forEach(el=>{
+    for(const k of el.dataset.a.split(/\s+/)){const a=mk(el,k,el.dataset.t||0,el.dataset.d,el.dataset.e);
+      if(k==='count'&&el.dataset.labels){a.labels=JSON.parse(el.dataset.labels);a.lab=document.createElement('div');a.lab.className='count-label';el.before(a.lab)}
+      out.push(a)}});
+  // data-stagger="kind start step [dur] [> selector]; ..." applies to each child in order
+  frame.querySelectorAll('[data-stagger]').forEach(par=>{
+    for(const spec of par.dataset.stagger.split(';')){const m=spec.trim().match(/^(\w+)\s+([\d.]+)\s+([\d.]+)(?:\s+([\d.]+))?(?:\s*>\s*(.+))?$/);if(!m)continue;
+      [...par.children].forEach((c,i)=>{const el=m[5]?c.querySelector(':scope '+m[5].replace(/^:scope\s*/,'')):c;if(!el)return;
+        out.push(mk(el,m[1],+m[2]+i*+m[3],m[4]))})}});
+  // data-sequence="start total [dur]" on an SVG or container: children fade in one after another over `total` seconds
+  frame.querySelectorAll('[data-sequence]').forEach(par=>{const[s,tot,d]=par.dataset.sequence.split(/\s+/).map(Number);const ks=[...par.children].filter(c=>c.tagName!=='title');
+    ks.forEach((c,i)=>out.push(mk(c,'fade',s+i*tot/ks.length,d||.25,'lin')))});
+  return out;
+}
+const stage=document.getElementById('stage'),slides=[...document.querySelectorAll('.slide')];
+function overlay(sl,html){const o=document.createElement('div');o.className='ov';o.style.background=sl.dataset.overlayBg||getComputedStyle(sl).backgroundColor;o.style.color=sl.dataset.overlayFg||getComputedStyle(sl).color;o.innerHTML=html;sl.appendChild(o);return o}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hide=(o,t0)=>({el:o,k:'fn',t:t0,d:.45,e:'lin',f:p=>{o.style.opacity=1-p;o.style.display=p>=1?'none':'flex'}});
+function tease(sl){const d=+(sl.dataset.teaseD||2.5);
+  const o=overlay(sl,`<h1>${esc(sl.dataset.tease)}</h1>`+(sl.dataset.teaseSub?`<p style="opacity:.75">${esc(sl.dataset.teaseSub)}</p>`:''));
+  return{d,off:d-.35,anims:[mk(o.children[0],'up',.15,.7),o.children[1]&&mk(o.children[1],'up',.75,.6),hide(o,d-.45)].filter(Boolean)}}
+function quiz(sl){const Q=JSON.parse(sl.dataset.quiz);
+  const o=overlay(sl,`<div style="font-size:36px;font-weight:700;opacity:.7">${esc(Q.kicker||'quick quiz')}</div><h1>${esc(Q.q)}</h1><div style="display:flex;flex-direction:column;gap:24px">${Q.options.map(x=>`<div class="opt" data-v="${esc(x)}">${esc(x)}</div>`).join('')}</div><p style="font-weight:700;min-height:60px"></p>`);
+  const ch=[...o.children],opts=[...o.querySelectorAll('.opt')],fb=ch[3];
+  const q={d:4.6,off:4.3,wait:1.6,reveal:2.4,answer:null};
+  q.anims=[mk(ch[0],'up',.15,.5),mk(ch[1],'up',.3,.7),...opts.map((x,i)=>mk(x,'up',.8+i*.15,.5)),
+   {el:o,k:'fn',t:0,d:.01,e:'lin',f:(p,raw,t)=>{const shown=t>=q.reveal,ans=q.answer||Q.answer;
+     opts.forEach(x=>{const v=x.dataset.v;x.classList.toggle('right',shown&&v===Q.answer);x.classList.toggle('wrong',shown&&v===ans&&ans!==Q.answer);if(shown&&v!==Q.answer&&v!==ans)x.style.opacity=.35;x.textContent=v+(shown&&v===Q.answer?'  ✓':'')});
+     fb.textContent=!shown?'':(RENDER||!q.answer?(Q.auto||''):(ans===Q.answer?(Q.right||'Correct.'):(Q.wrong||'Nope.')));fb.style.opacity=shown?cl((t-q.reveal)/.4):0}},
+   hide(o,q.d-.45)];
+  return q}
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TL=slides.map(sl=>{
+  const f=sl.querySelector('.frame');
+  const pre=sl.dataset.quiz?quiz(sl):sl.dataset.tease?tease(sl):null,off=pre?pre.off:0;
+  const anims=collect(f).map(a=>(a.t+=off,a));
+  const all=(pre?pre.anims:[]).concat(anims);
+  const build=all.length?Math.max(...all.map(a=>a.t+a.d)):0;
+  // reading time: text blocks that animate in (outermost only, chart labels and short numbers excluded)
+  const txt=[];for(const a of anims){const el=a.el;if(!(el instanceof HTMLElement)||el.closest('svg'))continue;
+    if(anims.some(b=>b.el!==el&&b.el instanceof HTMLElement&&b.el.contains(el)))continue;
+    const w=el.textContent.trim();if(w.length<=3)continue;const o=txt.find(x=>x.el===el);if(o)o.t=Math.min(o.t,a.t);else txt.push({el,t:a.t,words:w.split(/\s+/).length})}
+  txt.sort((a,b)=>a.t-b.t);let cur=0;for(const x of txt)cur=Math.max(cur,x.t)+x.words/4.2;
+  const lastT=txt.length?Math.max(...txt.map(x=>x.t)):0,lw=txt.filter(x=>x.t>=lastT-.3).reduce((n,x)=>n+x.words,0);
+  // videos hold for the text that appeared last (viewers can hold to pause); the web player waits for a full read
+  const dur=sl.dataset.dur?+sl.dataset.dur:RENDER?build+Math.min(12,Math.max(3,lw/4.2)):Math.min(16,Math.max(build+3,cur));
+  return{sl,anims:all,pre,build,dur:+dur.toFixed(2),title:sl.dataset.title||''};
+});
+let cur=0,t=0;
+function show(i){slides.forEach((s,j)=>s.classList.toggle('on',j===i));cur=i}
+function render(){for(const a of TL[cur].anims)apply(a,t)}
+window.slideInfo=()=>TL.map(x=>({title:x.title,build:x.build,dur:x.dur}));
+window.seekTo=(i,tt)=>{show(i);t=tt;render();return true};
+function fit(){if(RENDER){stage.style.transform='none';return}const s=Math.min(innerWidth/1080,innerHeight/1920);stage.style.transform=`translate(${(innerWidth-1080*s)/2}px,${(innerHeight-1920*s)/2}px) scale(${s})`}
+addEventListener('resize',fit);fit();
+if(RENDER){show(0);render()}else{
+  const chrome=document.getElementById('chrome'),hint=document.getElementById('hint');
+  chrome.innerHTML=TL.map(()=>'<div><i></i></div>').join('');
+  const fills=[...chrome.querySelectorAll('i')];
+  let paused=false,last=null,down=null;
+  const go=i=>{if(i<0)i=0;if(i>=TL.length)i=0;show(i);t=REDUCED?TL[i].build:0;if(TL[i].pre&&'answer'in TL[i].pre)TL[i].pre.answer=null;render()};
+  const tick=now=>{if(last==null)last=now;const dt=Math.min(.1,(now-last)/1000);last=now;
+    const tl=TL[cur],q=tl.pre,waiting=q&&q.wait!=null&&q.answer===null&&t>=q.wait&&t<q.reveal;
+    hint.style.opacity=waiting?1:0;if(!paused&&!waiting)t+=dt;
+    if(t>=tl.dur){if(cur<TL.length-1)go(cur+1);else{t=tl.dur;paused=true}}
+    render();fills.forEach((f,j)=>f.style.width=(j<cur?100:j>cur?0:Math.min(100,t/tl.dur*100))+'%');requestAnimationFrame(tick)};
+  stage.addEventListener('pointerdown',e=>{down={time:performance.now()};setTimeout(()=>{if(down)paused=true},220)});
+  stage.addEventListener('pointerup',e=>{const held=down&&performance.now()-down.time>220;down=null;if(held){paused=false;return}
+    const opt=e.target.closest('.opt'),q=TL[cur].pre;
+    if(opt&&q&&q.answer===null&&t>=.8){q.answer=opt.dataset.v;t=Math.max(t,q.reveal);return}
+    paused=false;const r=stage.getBoundingClientRect();if(e.clientX<r.left+r.width*.3)go(cur-1);else go(cur+1)});
+  stage.addEventListener('pointercancel',()=>{down=null;paused=false});
+  addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(cur+1);if(e.key==='ArrowLeft')go(cur-1);if(e.key===' ')paused=!paused});
+  go(0);requestAnimationFrame(tick);
+}
+}
+</script>
+</body>
+</html>

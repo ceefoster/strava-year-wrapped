@@ -1,0 +1,12 @@
+{
+  "name": "ceefoster",
+  "description": "Claude skills by ceefoster",
+  "owner": { "name": "ceefoster" },
+  "plugins": [
+    {
+      "name": "strava-year-wrapped",
+      "source": "./plugins/strava-year-wrapped",
+      "description": "Your Strava year in sport as an animated, tap-through story and Instagram videos, in a design style you choose"
+    }
+  ]
+}
